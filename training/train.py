@@ -351,7 +351,11 @@ def train(
                 )
                 targets = batch["target_tokens"][:, 1:].to(device)
                 loss = loss_fn(output.logits.reshape(-1, output.logits.size(-1)), targets.reshape(-1))
-
+            
+            if not torch.isfinite(loss):
+                print(f"WARNING: non-finite loss ({loss.item()}) at step {global_step+1} -- skipping this batch.")
+                continue
+            
             optimizer.zero_grad()
             scaler.scale(loss).backward()
             # Gradients must be unscaled BEFORE clipping -- clipping against
@@ -488,6 +492,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--lr-scheduler-factor", type=float, default=DEFAULT_LR_SCHEDULER_FACTOR)
     parser.add_argument("--lr-scheduler-patience", type=int, default=DEFAULT_LR_SCHEDULER_PATIENCE)
     parser.add_argument("--lr-scheduler-min-lr", type=float, default=DEFAULT_LR_SCHEDULER_MIN_LR)
+    parser.add_argument("--grad-clip-norm", type=float, default=DEFAULT_GRAD_CLIP_NORM)
     return parser
 
 
@@ -510,6 +515,7 @@ if __name__ == "__main__":
             seed=args.seed,
             log_every=args.log_every,
             max_steps=args.max_steps,
+            grad_clip_norm=args.grad_clip_norm,
             resume_from=args.resume_from,
             training_state_path=args.training_state_path,
             checkpoint_every_steps=args.checkpoint_every_steps,

@@ -127,7 +127,7 @@ DEFAULT_LEARNING_RATE = 1e-3
 DEFAULT_BATCH_SIZE = 8
 DEFAULT_NUM_EPOCHS = 5
 DEFAULT_VAL_FRACTION = 0.1              # held out at the PAIR level, before chunking -- see train.py
-DEFAULT_GRAD_CLIP_NORM = 5.0            # standard safeguard against RNN/LSTM exploding gradients
+DEFAULT_GRAD_CLIP_NORM = 1.0            # standard safeguard against RNN/LSTM exploding gradients
 
 # Teacher forcing schedule. CHANGED after the first real 5-epoch run: decaying
 # to 0.3 starting from step 0 caused train_loss AND val_loss to rise together
