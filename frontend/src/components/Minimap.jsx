@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
 
 const NUM_BUCKETS = 200;
 
@@ -144,10 +143,9 @@ export default function Minimap({ parts, renderedLength, scrollContainerRef }) {
           />
         ))}
 
-        <motion.div
+        <div
           onPointerDown={handleViewportPointerDown}
-          whileHover={{ opacity: 0.9 }}
-          className="absolute top-0 h-full cursor-grab border-x-2 border-primary bg-primary/15 active:cursor-grabbing"
+          className="absolute top-0 h-full cursor-grab border-x-2 border-primary bg-primary/15 transition-opacity duration-150 hover:opacity-90 active:cursor-grabbing"
           style={{
             left: `${viewport.left * 100}%`,
             width: `${Math.max(viewport.width * 100, 2)}%`,

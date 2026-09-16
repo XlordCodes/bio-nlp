@@ -59,6 +59,11 @@ export default function DiffViewer({ noisyInput, correctedSequence }) {
   const wasTruncated = displayParts.truncated;
   const rulerString = buildRuler(displayParts.renderedLength);
 
+  const renderedSegments = useMemo(
+    () => groupDiffParts(displayParts.parts),
+    [displayParts.parts]
+  );
+
   return (
     <Panel frameSelector={<FrameSelector frameOffset={frameOffset} onChange={setFrameOffset} />}>
       <div className="flex flex-wrap items-center gap-4 border-b border-line px-4 py-2 text-xs">
@@ -82,26 +87,24 @@ export default function DiffViewer({ noisyInput, correctedSequence }) {
 
       <Minimap parts={displayParts.parts} renderedLength={displayParts.renderedLength} scrollContainerRef={scrollContainerRef} />
 
-      <div ref={scrollContainerRef} className="overflow-x-auto px-4 py-3">
+      <div
+        ref={scrollContainerRef}
+        tabIndex={0}
+        role="region"
+        aria-label="Correction Ledger sequence view"
+        className="w-full max-w-full min-w-0 max-h-[520px] overflow-x-auto overflow-y-auto px-4 py-3 [scrollbar-width:thin] [scrollbar-color:#2a3341_#12171f] focus:outline-none focus:ring-1 focus:ring-primary/40"
+      >
         <div className="min-w-max font-mono text-xs leading-relaxed text-ink-faint">{rulerString}</div>
         <div className="min-w-max whitespace-pre font-mono text-sm leading-relaxed">
-          {displayParts.parts.map((part, partIndex) =>
-            [...part.value].map((char, charIndex) => (
-              <span
-                key={`${partIndex}-${charIndex}`}
-                className={
-                  part.removed
-                    ? `${baseColorClass(char)} opacity-60 line-through decoration-2 decoration-destructive`
-                    : part.added
-                    ? `${baseColorClass(char)} bg-primary/20 underline decoration-2 decoration-primary`
-                    : baseColorClass(char)
-                }
-                title={part.removed ? "Removed by correction" : part.added ? "Inserted by correction" : undefined}
-              >
-                {char}
-              </span>
-            ))
-          )}
+          {renderedSegments.map((segment) => (
+            <span
+              key={segment.key}
+              className={segment.className}
+              title={segment.title}
+            >
+              {segment.text}
+            </span>
+          ))}
         </div>
         <div className="mt-1 border-t border-line/50 pt-1">
           <CodonTrack parts={displayParts.parts} frameOffset={frameOffset} />
@@ -134,6 +137,59 @@ function truncateParts(parts, maxLength) {
   }
   const truncated = renderedLength < parts.reduce((sum, p) => sum + p.value.length, 0);
   return { parts: kept, renderedLength, truncated };
+}
+
+/**
+ * Groups consecutive characters that share identical styling (base color, insertion/removal
+ * decoration, and tooltip title) into contiguous substring segments. This dramatically
+ * reduces rendered DOM nodes (especially for homopolymers and consecutive matching bases)
+ * while preserving distinct styling for insertions, removals, and nucleotide identities.
+ */
+function groupDiffParts(parts) {
+  if (!parts || parts.length === 0) return [];
+  const segments = [];
+
+  for (let partIndex = 0; partIndex < parts.length; partIndex++) {
+    const part = parts[partIndex];
+    let currentSegment = null;
+
+    for (let charIndex = 0; charIndex < part.value.length; charIndex++) {
+      const char = part.value[charIndex];
+      const baseColor = baseColorClass(char);
+      const className = part.removed
+        ? `${baseColor} opacity-60 line-through decoration-2 decoration-destructive`
+        : part.added
+        ? `${baseColor} bg-primary/20 underline decoration-2 decoration-primary`
+        : baseColor;
+      const title = part.removed
+        ? "Removed by correction"
+        : part.added
+        ? "Inserted by correction"
+        : undefined;
+
+      if (
+        currentSegment &&
+        currentSegment.className === className &&
+        currentSegment.title === title
+      ) {
+        currentSegment.text += char;
+      } else {
+        if (currentSegment) segments.push(currentSegment);
+        currentSegment = {
+          key: `${partIndex}-${charIndex}`,
+          text: char,
+          className,
+          title,
+        };
+      }
+    }
+
+    if (currentSegment) {
+      segments.push(currentSegment);
+    }
+  }
+
+  return segments;
 }
 
 function Panel({ children, frameSelector }) {

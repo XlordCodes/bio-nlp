@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { Dna, CircleDot } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { Dna, CircleDot, Loader2 } from "lucide-react";
 import FileUpload from "./components/FileUpload.jsx";
-import DiffViewer from "./components/DiffViewer.jsx";
-import AttentionHeatmap from "./components/AttentionHeatmap.jsx";
-import ExportMenu from "./components/ExportMenu.jsx";
 import { TooltipProvider } from "./components/ui/tooltip.jsx";
 import { checkHealth } from "./api/client.js";
+
+const DiffViewer = lazy(() => import("./components/DiffViewer.jsx"));
+const AttentionHeatmap = lazy(() => import("./components/AttentionHeatmap.jsx"));
+const ExportMenu = lazy(() => import("./components/ExportMenu.jsx"));
 
 export default function App() {
   const [result, setResult] = useState(null);
@@ -59,13 +60,26 @@ export default function App() {
               <div className="flex-1">
                 <MetricsStrip metrics={result.metrics} />
               </div>
-              <ExportMenu result={result} />
+              <Suspense fallback={<div className="h-9 w-24 animate-pulse rounded-md bg-surface border border-line" />}>
+                <ExportMenu result={result} />
+              </Suspense>
             </div>
           )}
 
-          <div className="grid gap-5">
-            <DiffViewer noisyInput={noisyInput} correctedSequence={result?.corrected_sequence ?? null} />
-            <AttentionHeatmap attentionChunks={result?.attention_chunks ?? null} />
+          <div className="grid min-w-0 w-full gap-5">
+            <Suspense
+              fallback={
+                <div className="rounded-lg border border-line bg-surface p-8 shadow-panel text-center">
+                  <div className="flex items-center justify-center gap-2 text-sm text-ink-muted animate-pulse">
+                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                    <span>Loading results...</span>
+                  </div>
+                </div>
+              }
+            >
+              <DiffViewer noisyInput={noisyInput} correctedSequence={result?.corrected_sequence ?? null} />
+              <AttentionHeatmap attentionChunks={result?.attention_chunks ?? null} />
+            </Suspense>
           </div>
         </main>
       </div>

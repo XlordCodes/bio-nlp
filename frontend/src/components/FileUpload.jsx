@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Dna, UploadCloud, Loader2, AlertCircle, FileText } from "lucide-react";
 import { correctSequence, correctSequenceFile, ApiError } from "../api/client.js";
 
@@ -34,6 +34,15 @@ export default function FileUpload({ onResult, onLoadingChange }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
   const fileInputRef = useRef(null);
+  const abortControllerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, []);
 
   const setLoading = useCallback(
     (value) => {
@@ -74,21 +83,37 @@ export default function FileUpload({ onResult, onLoadingChange }) {
       return;
     }
 
+    // Cancel any previous in-flight inference request
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setLoading(true);
     try {
       const result =
-        mode === "paste" ? await correctSequence(sequenceText) : await correctSequenceFile(selectedFile);
+        mode === "paste"
+          ? await correctSequence(sequenceText, { signal: controller.signal })
+          : await correctSequenceFile(selectedFile, { signal: controller.signal });
       const submittedSequence =
         mode === "paste" ? normalizeSequenceText(sequenceText) : normalizeSequenceText(await selectedFile.text());
       onResult(result, submittedSequence);
     } catch (err) {
+      // Gracefully ignore requests that were intentionally aborted
+      if (err.name === "AbortError" || controller.signal.aborted) {
+        return;
+      }
       const message =
         err instanceof ApiError
           ? `${err.message}: ${err.detail}`
           : "Could not reach the correction service. Check that the backend is running.";
       setErrorMessage(message);
     } finally {
-      setLoading(false);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        setLoading(false);
+      }
     }
   };
 

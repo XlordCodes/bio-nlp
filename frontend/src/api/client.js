@@ -45,13 +45,15 @@ export async function checkHealth() {
 
 /**
  * POST /correct with a raw sequence string.
+ * Accepts optional options object containing an AbortSignal.
  * Returns InferenceResponse: { corrected_sequence, metrics, attention_chunks }
  */
-export async function correctSequence(sequence) {
+export async function correctSequence(sequence, { signal } = {}) {
   const response = await fetch(`${API_BASE_URL}/correct`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ sequence }),
+    signal,
   });
   if (!response.ok) {
     const detail = await parseErrorResponse(response);
@@ -62,15 +64,17 @@ export async function correctSequence(sequence) {
 
 /**
  * POST /correct/file with a single-record .fasta/.fa File object.
+ * Accepts optional options object containing an AbortSignal.
  * Returns the same InferenceResponse shape as correctSequence().
  */
-export async function correctSequenceFile(file) {
+export async function correctSequenceFile(file, { signal } = {}) {
   const formData = new FormData();
   formData.append("file", file);
 
   const response = await fetch(`${API_BASE_URL}/correct/file`, {
     method: "POST",
     body: formData,
+    signal,
   });
   if (!response.ok) {
     const detail = await parseErrorResponse(response);

@@ -7,7 +7,7 @@ const CELL_SIZE = 4; // rendered pixels per matrix cell
 const LOW_COLOR = [18, 23, 31]; // surface color -- "no attention" fades into the panel
 const HIGH_COLOR = [199, 125, 255]; // heat accent (Tailwind `heat`)
 
-function lerpColor(t) {
+function lerpColorRgb(t) {
   // Perceptual boost: attention distributions are typically peaky/sparse, so a
   // straight linear map leaves most of the image near-black with only a few
   // bright pixels. sqrt(t) keeps mid-low values visible without lying about
@@ -18,6 +18,11 @@ function lerpColor(t) {
   const r = Math.round(r0 + (r1 - r0) * boosted);
   const g = Math.round(g0 + (g1 - g0) * boosted);
   const b = Math.round(b0 + (b1 - b0) * boosted);
+  return [r, g, b];
+}
+
+function lerpColor(t) {
+  const [r, g, b] = lerpColorRgb(t);
   return `rgb(${r}, ${g}, ${b})`;
 }
 
@@ -136,17 +141,40 @@ export default function AttentionHeatmap({ attentionChunks }) {
     if (!canvas || matrix.length === 0) return;
     const rows = matrix.length;
     const cols = matrix[0].length;
-    canvas.width = cols * CELL_SIZE;
-    canvas.height = rows * CELL_SIZE;
+    const width = cols * CELL_SIZE;
+    const height = rows * CELL_SIZE;
+    canvas.width = width;
+    canvas.height = height;
 
     const ctx = canvas.getContext("2d");
-    ctx.imageSmoothingEnabled = false;
+    if (!ctx) return;
+
+    // Create an off-screen ImageData buffer for batch pixel writing
+    const imageData = new ImageData(width, height);
+    const data = imageData.data;
+
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
-        ctx.fillStyle = lerpColor(normalize(matrix[row][col], matrixMin, matrixMax));
-        ctx.fillRect(col * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+        const [r, g, b] = lerpColorRgb(normalize(matrix[row][col], matrixMin, matrixMax));
+
+        // Fill the CELL_SIZE x CELL_SIZE block of pixels in the buffer
+        for (let dy = 0; dy < CELL_SIZE; dy++) {
+          const y = row * CELL_SIZE + dy;
+          const rowOffset = y * width * 4;
+          for (let dx = 0; dx < CELL_SIZE; dx++) {
+            const x = col * CELL_SIZE + dx;
+            const index = rowOffset + x * 4;
+            data[index] = r;
+            data[index + 1] = g;
+            data[index + 2] = b;
+            data[index + 3] = 255;
+          }
+        }
       }
     }
+
+    // Render the entire buffer to the canvas in one shot
+    ctx.putImageData(imageData, 0, 0);
   }, [matrix, matrixMin, matrixMax]);
 
   const handleMouseMove = (event) => {
