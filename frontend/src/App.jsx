@@ -109,7 +109,7 @@ function HealthIndicator({ health }) {
 
 function MetricsStrip({ metrics }) {
   const items = [
-    { label: "identity vs input", value: formatPercent(1 - metrics.edit_distance / Math.max(metrics.input_length, 1)) },
+    { label: "similarity to input", value: formatPercent(1 - metrics.edit_distance / Math.max(metrics.input_length, 1)) },
     { label: "edit distance", value: metrics.edit_distance },
     { label: "substitutions", value: metrics.num_substitutions },
     { label: "insertions", value: metrics.num_insertions },
