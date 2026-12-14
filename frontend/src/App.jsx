@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Dna, CircleDot, Loader2 } from "lucide-react";
 import FileUpload from "./components/FileUpload.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { TooltipProvider } from "./components/ui/tooltip.jsx";
 import { checkHealth } from "./api/client.js";
 
@@ -67,19 +68,21 @@ export default function App() {
           )}
 
           <div className="grid min-w-0 w-full gap-5">
-            <Suspense
-              fallback={
-                <div className="rounded-lg border border-line bg-surface p-8 shadow-panel text-center">
-                  <div className="flex items-center justify-center gap-2 text-sm text-ink-muted animate-pulse">
-                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                    <span>Loading results...</span>
+            <ErrorBoundary title="Visualization failed to render">
+              <Suspense
+                fallback={
+                  <div className="rounded-lg border border-line bg-surface p-8 shadow-panel text-center">
+                    <div className="flex items-center justify-center gap-2 text-sm text-ink-muted animate-pulse">
+                      <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                      <span>Loading results...</span>
+                    </div>
                   </div>
-                </div>
-              }
-            >
-              <DiffViewer noisyInput={noisyInput} correctedSequence={result?.corrected_sequence ?? null} />
-              <AttentionHeatmap attentionChunks={result?.attention_chunks ?? null} />
-            </Suspense>
+                }
+              >
+                <DiffViewer noisyInput={noisyInput} correctedSequence={result?.corrected_sequence ?? null} />
+                <AttentionHeatmap attentionChunks={result?.attention_chunks ?? null} />
+              </Suspense>
+            </ErrorBoundary>
           </div>
         </main>
       </div>

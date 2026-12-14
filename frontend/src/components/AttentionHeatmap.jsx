@@ -12,7 +12,8 @@ function lerpColorRgb(t) {
   // straight linear map leaves most of the image near-black with only a few
   // bright pixels. sqrt(t) keeps mid-low values visible without lying about
   // which cells actually received the most weight (order-preserving).
-  const boosted = Math.sqrt(Math.max(0, Math.min(1, t)));
+  const safeT = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0;
+  const boosted = Math.sqrt(safeT);
   const [r0, g0, b0] = LOW_COLOR;
   const [r1, g1, b1] = HIGH_COLOR;
   const r = Math.round(r0 + (r1 - r0) * boosted);
@@ -40,14 +41,22 @@ function lerpColor(t) {
  * mistaken for an absolute one.
  */
 function normalize(value, min, max) {
-  if (max - min < 1e-12) return 0; // degenerate: every cell identical, avoid divide-by-zero
-  return (value - min) / (max - min);
+  const v = Number(value);
+  if (!Number.isFinite(v)) return 0;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max - min < 1e-12) return 0;
+  return Math.max(0, Math.min(1, (v - min) / (max - min)));
 }
 
 /** Block-average downsample: matrix (T x L) -> at most (maxRows x maxCols), each output cell = mean of its block. */
 function downsample(matrix, maxRows, maxCols) {
+  if (!Array.isArray(matrix) || matrix.length === 0) {
+    return { matrix: [], rowBlock: 1, colBlock: 1, downsampled: false };
+  }
   const rows = matrix.length;
-  const cols = rows > 0 ? matrix[0].length : 0;
+  const cols = Array.isArray(matrix[0]) ? matrix[0].length : 0;
+  if (rows === 0 || cols === 0) {
+    return { matrix: [], rowBlock: 1, colBlock: 1, downsampled: false };
+  }
   if (rows <= maxRows && cols <= maxCols) {
     return { matrix, rowBlock: 1, colBlock: 1, downsampled: false };
   }
@@ -61,10 +70,15 @@ function downsample(matrix, maxRows, maxCols) {
 
   for (let t = 0; t < rows; t++) {
     const ot = Math.floor(t / rowBlock);
+    const rowData = matrix[t];
+    if (!Array.isArray(rowData)) continue;
     for (let i = 0; i < cols; i++) {
       const oi = Math.floor(i / colBlock);
-      out[ot][oi] += matrix[t][i];
-      counts[ot][oi] += 1;
+      const val = Number(rowData[i]);
+      if (Number.isFinite(val)) {
+        out[ot][oi] += val;
+        counts[ot][oi] += 1;
+      }
     }
   }
   for (let ot = 0; ot < outRows; ot++) {
@@ -113,78 +127,122 @@ export default function AttentionHeatmap({ attentionChunks }) {
   const chunk = attentionChunks?.[selectedChunkIndex] ?? null;
 
   const { matrix, rowBlock, colBlock, downsampled } = useMemo(() => {
-    if (!chunk) return { matrix: [], rowBlock: 1, colBlock: 1, downsampled: false };
-    // chunk.attention_matrix is (decode_steps x source_length) = (T x L). We
-    // display target(T) horizontally and source(L) vertically, so transpose
-    // before downsampling/rendering.
+    if (!chunk || !Array.isArray(chunk.attention_matrix) || chunk.attention_matrix.length === 0) {
+      return { matrix: [], rowBlock: 1, colBlock: 1, downsampled: false };
+    }
     const T = chunk.attention_matrix.length;
-    const L = T > 0 ? chunk.attention_matrix[0].length : 0;
-    const transposed = Array.from({ length: L }, (_, i) => Array.from({ length: T }, (_, t) => chunk.attention_matrix[t][i]));
+    // Guard against ragged/truncated matrix rows
+    let L = 0;
+    for (let t = 0; t < T; t++) {
+      if (Array.isArray(chunk.attention_matrix[t])) {
+        L = Math.max(L, chunk.attention_matrix[t].length);
+      }
+    }
+    if (T === 0 || L === 0) {
+      return { matrix: [], rowBlock: 1, colBlock: 1, downsampled: false };
+    }
+
+    // Safely transpose with fallback to 0.0 for non-finite or truncated cells
+    const transposed = Array.from({ length: L }, (_, i) =>
+      Array.from({ length: T }, (_, t) => {
+        const val = chunk.attention_matrix[t]?.[i];
+        const num = Number(val);
+        return Number.isFinite(num) ? num : 0.0;
+      })
+    );
     return downsample(transposed, MAX_MATRIX_DIM, MAX_MATRIX_DIM);
   }, [chunk]);
 
   const { min: matrixMin, max: matrixMax } = useMemo(() => {
-    if (matrix.length === 0) return { min: 0, max: 1 };
+    if (!Array.isArray(matrix) || matrix.length === 0) return { min: 0, max: 1 };
     let min = Infinity;
     let max = -Infinity;
+    let hasValid = false;
+
     for (const row of matrix) {
-      for (const value of row) {
-        if (value < min) min = value;
-        if (value > max) max = value;
+      if (!Array.isArray(row)) continue;
+      for (const rawVal of row) {
+        const val = Number(rawVal);
+        if (Number.isFinite(val)) {
+          hasValid = true;
+          if (val < min) min = val;
+          if (val > max) max = val;
+        }
       }
+    }
+    if (!hasValid || min === Infinity || max === -Infinity) {
+      return { min: 0, max: 1 };
     }
     return { min, max };
   }, [matrix]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || matrix.length === 0) return;
+    if (!canvas || !Array.isArray(matrix) || matrix.length === 0) return;
     const rows = matrix.length;
-    const cols = matrix[0].length;
+    const cols = Array.isArray(matrix[0]) ? matrix[0].length : 0;
+    if (rows === 0 || cols === 0) return;
+
     const width = cols * CELL_SIZE;
     const height = rows * CELL_SIZE;
+    if (width <= 0 || height <= 0 || !Number.isFinite(width) || !Number.isFinite(height)) return;
+
     canvas.width = width;
     canvas.height = height;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Create an off-screen ImageData buffer for batch pixel writing
-    const imageData = new ImageData(width, height);
-    const data = imageData.data;
+    try {
+      // Create an off-screen ImageData buffer for batch pixel writing
+      const imageData = new ImageData(width, height);
+      const data = imageData.data;
+      const bufferLen = data.length;
 
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        const [r, g, b] = lerpColorRgb(normalize(matrix[row][col], matrixMin, matrixMax));
+      for (let row = 0; row < rows; row++) {
+        const rowData = matrix[row];
+        if (!Array.isArray(rowData)) continue;
 
-        // Fill the CELL_SIZE x CELL_SIZE block of pixels in the buffer
-        for (let dy = 0; dy < CELL_SIZE; dy++) {
-          const y = row * CELL_SIZE + dy;
-          const rowOffset = y * width * 4;
-          for (let dx = 0; dx < CELL_SIZE; dx++) {
-            const x = col * CELL_SIZE + dx;
-            const index = rowOffset + x * 4;
-            data[index] = r;
-            data[index + 1] = g;
-            data[index + 2] = b;
-            data[index + 3] = 255;
+        for (let col = 0; col < cols; col++) {
+          const rawVal = rowData[col];
+          const [r, g, b] = lerpColorRgb(normalize(rawVal, matrixMin, matrixMax));
+
+          // Fill the CELL_SIZE x CELL_SIZE block of pixels in the buffer
+          for (let dy = 0; dy < CELL_SIZE; dy++) {
+            const y = row * CELL_SIZE + dy;
+            if (y >= height) continue;
+            const rowOffset = y * width * 4;
+
+            for (let dx = 0; dx < CELL_SIZE; dx++) {
+              const x = col * CELL_SIZE + dx;
+              if (x >= width) continue;
+              const index = rowOffset + x * 4;
+              if (index + 3 < bufferLen) {
+                data[index] = r;
+                data[index + 1] = g;
+                data[index + 2] = b;
+                data[index + 3] = 255;
+              }
+            }
           }
         }
       }
-    }
 
-    // Render the entire buffer to the canvas in one shot
-    ctx.putImageData(imageData, 0, 0);
+      // Render the entire buffer to the canvas in one shot
+      ctx.putImageData(imageData, 0, 0);
+    } catch (err) {
+      console.warn("AttentionHeatmap ImageData rendering failed:", err);
+    }
   }, [matrix, matrixMin, matrixMax]);
 
   const handleMouseMove = (event) => {
-    if (matrix.length === 0) return;
+    if (!Array.isArray(matrix) || matrix.length === 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const col = Math.floor(x / CELL_SIZE);
     const row = Math.floor(y / CELL_SIZE);
-    if (row < 0 || row >= matrix.length || col < 0 || col >= matrix[0].length) return;
+    if (row < 0 || row >= matrix.length || col < 0 || !matrix[row] || col >= matrix[row].length) return;
 
     setHoverCell({
       sourcePosition: (chunk?.source_start ?? 0) + row * rowBlock,

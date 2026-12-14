@@ -1,6 +1,5 @@
 training_pairs.jsonl
 latest.training_state.pt
-checkpoints/
 data/training_pairs.jsonl
 *.jsonl
 node_modules/
@@ -11,3 +10,4 @@ __pycache__/
 .pytest_cache/
 node_modules/
 *.log
+.VSCodeCounter
