@@ -2,12 +2,12 @@
 
 A PyTorch sequence-to-sequence model that takes a raw Oxford Nanopore (ONT)
 read and writes a corrected read, plus a FastAPI backend and a React
-dashboard that run it in a browser. The interesting part is not that it is
-a seq2seq: it is that bacterial read errors are mostly insertions,
-deletions and homopolymer length errors, and the architecture is shaped
-around those three, down to a second input channel that carries homopolymer
-run lengths at single-base resolution. Inference is reference-free; nothing
-is aligned against a genome at correction time.
+dashboard that run it in a browser. It is not a generic seq2seq: bacterial
+read errors are mostly insertions, deletions and homopolymer length errors,
+and the architecture is shaped around those three, down to a second input
+channel that carries homopolymer run lengths at single-base resolution.
+Inference is reference-free; nothing is aligned against a genome at
+correction time.
 
 Every number in this file comes from the checkpoint, a file in this
 repository, or a command named next to it. Section "Where each number comes
@@ -167,7 +167,7 @@ Tests: `python -m pytest tests/` runs 30 unit tests (tokenizer, dataset
 chunking, metrics, inference stitching) in about 1.5 s. They check plumbing,
 not correction quality.
 
-Training, if you want to reproduce or extend the run:
+Training, to reproduce or extend the run:
 
 ```bash
 python -m data.simulator --reference data/reference/ecoli_k12_mg1655.fasta \
@@ -223,43 +223,43 @@ What it measures today, all against clean ground truth:
 | frame preserved | 0.36 committed, 1 of 6 fresh | both summaries |
 | app run on the 6,930 bp sample | 6,310 bp out, 807 edits, 671 of them deletions | `POST /correct/file` |
 
-Read that table for what it is: the model rewrites reads in a plausible
-bacterial style, but it does not yet beat the noisy input it was given, and
-on clean input it deletes bases that were not errors. It is not at the
-stage where an accuracy figure can be quoted as a result.
+The table says: the model rewrites reads in a plausible bacterial style,
+but it does not beat the noisy input it was given, and on clean input it
+deletes bases that were not errors. No accuracy figure can be quoted as a
+result yet.
 
-One number that gets asked about: the dashboard's "similarity to input" tile.
-It is `1 - edit_distance / input_length` (`frontend/src/App.jsx`,
-`MetricsStrip`), so on the clean 6,930 bp sample it reads 88.4%, which
-means the model changed 11.6% of a sequence that was already correct. It
-measures how much the output moved, not how right it is.
+The dashboard's "similarity to input" tile is `1 - edit_distance /
+input_length` (`frontend/src/App.jsx`, `MetricsStrip`). On the clean 6,930 bp
+sample it reads 88.4%, which means the model changed 11.6% of a sequence
+that was already correct: the tile measures how much the output moved, not
+how right it is.
 
-Next phase, in the order I would do it:
+Next phase:
 
-1. **Retrain with a recorded configuration**, using the schedule fix already
+1. **Retrain with a recorded configuration.** Use the schedule fix already
    in `config.py` and `docs/EXPERIMENTS.md` (teacher-forcing end 0.6, 15%
-   warmup, `ReduceLROnPlateau`) and writing the dataset parameters and epoch
-   count into the checkpoint so the next reader does not have to guess.
-2. **Make the input baseline part of every evaluation.** `training/evaluate.py`
-   already has the noisy and clean sequences in hand; reporting input
-   identity next to output identity, and a count of reads where the output
-   beat the input, turns this table into a signal that cannot be misread.
-3. **Chase the deletion bias.** 671 deletions against 51 insertions on
-   clean input says the decoder is biased toward dropping bases, which is a
-   decoding or loss-weighting question, not a capacity question.
-4. **Settle the chunk-size mismatch.** `training/train.py` defaults to 512-token
-   chunks, inference defaults to 1024 with 256 overlap, and nothing records
-   which this checkpoint saw. Train and serve at the same geometry.
-5. **Termination and repetition.** 29 to 36% of chunks never emit `<EOS>`,
-   and `docs/EXPERIMENTS.md` entries 3 to 6 document greedy repetition
-   loops plus an n-gram blocking mitigation that cut the rate to 26.0% with
-   identity flat. Validate that blocking on genuinely repetitive regions
-   (rRNA operons) before trusting it.
-6. **Variant preservation under noise.** The existing test feeds clean
-   mutated sequences; the question that matters is whether a real variant
-   survives when it is also buried in sequencing noise.
-7. **Then widen the data.** One organism, simulated reads, no methylation
-   bias, RLE clamped at 60 bases. `docs/LIMITATIONS.md` covers these.
+   warmup, `ReduceLROnPlateau`), and write the dataset parameters and epoch
+   count into the checkpoint so a later reader does not have to guess.
+2. **Put the input baseline in every evaluation.** `training/evaluate.py`
+   already has the noisy and clean sequences in hand; input identity next to
+   output identity, plus a count of reads where the output beat the input,
+   makes this table impossible to misread.
+3. **Deletion bias.** 671 deletions against 51 insertions on clean input
+   indicates a decoder bias toward dropping bases, which is a decoding or
+   loss-weighting question rather than a capacity question.
+4. **Chunk-size mismatch.** `training/train.py` defaults to 512-token chunks,
+   inference to 1024 with 256 overlap, and nothing records which geometry
+   this checkpoint saw. Training and serving use different geometries today.
+5. **Termination and repetition.** 29 to 36% of chunks never emit `<EOS>`.
+   `docs/EXPERIMENTS.md` entries 3 to 6 document greedy repetition loops and
+   an n-gram blocking mitigation that cut the rate to 26.0% with identity
+   flat; that mitigation is unvalidated on genuinely repetitive regions
+   (rRNA operons).
+6. **Variant preservation under noise.** The existing test feeds clean mutated
+   sequences; whether a real variant survives when it is also buried in
+   sequencing noise is unmeasured.
+7. **Data breadth.** One organism, simulated reads, no methylation bias, RLE
+   clamped at 60 bases. `docs/LIMITATIONS.md` covers these.
 
 ## Where each number comes from
 
@@ -275,7 +275,7 @@ Next phase, in the order I would do it:
 | 15.7 s / 17.2 s | `metrics.latency_ms` from those runs |
 | 30 tests | `python -m pytest tests/` |
 
-## Design notes worth knowing before modifying anything
+## Implementation notes
 
 - `data/dataset.py` chunks long reads at real alignment breakpoints, not
   fixed character offsets, because noisy and clean sequences drift out of
