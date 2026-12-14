@@ -20,10 +20,12 @@ const STOP_CODONS = new Set(["TAA", "TAG", "TGA"]);
  * two rows stay pixel-aligned in the shared scroll container.
  */
 function computeCodonCells(parts, frameOffset) {
+  if (!Array.isArray(parts)) return [];
   const cells = [];
   const realCellRefs = [];
 
   for (const part of parts) {
+    if (!part || typeof part.value !== "string") continue;
     for (const char of part.value) {
       if (part.removed) {
         cells.push({ gap: true });
@@ -66,7 +68,7 @@ function computeCodonCells(parts, frameOffset) {
  * This reduces the DOM element count by ~67% without affecting monospace alignment.
  */
 function groupCodonCells(cells) {
-  if (!cells || cells.length === 0) return [];
+  if (!Array.isArray(cells) || cells.length === 0) return [];
   const groups = [];
   let current = null;
 
