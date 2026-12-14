@@ -228,7 +228,7 @@ bacterial style, but it does not yet beat the noisy input it was given, and
 on clean input it deletes bases that were not errors. It is not at the
 stage where an accuracy figure can be quoted as a result.
 
-One number that gets asked about: the dashboard's "identity vs input" tile.
+One number that gets asked about: the dashboard's "similarity to input" tile.
 It is `1 - edit_distance / input_length` (`frontend/src/App.jsx`,
 `MetricsStrip`), so on the clean 6,930 bp sample it reads 88.4%, which
 means the model changed 11.6% of a sequence that was already correct. It
